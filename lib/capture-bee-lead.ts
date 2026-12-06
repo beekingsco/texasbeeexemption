@@ -1,3 +1,4 @@
+import { verifiedTexasEstimate } from '@/lib/texas-estimate-server';
 import { recordSearchFollowUp } from '@/lib/address-search-log';
 import { findBeeLeadByEmail, saveBeeLead, updateBeeLead, type BeeLead } from '@/lib/bee-store';
 import { leadAlertIdempotencyKey } from '@/lib/lead-alert';
@@ -83,7 +84,11 @@ export async function captureBeeLead(
   const lng = asNumber(body.lng);
   const acres = asNumber(body.acres);
   const appraisedValue = asNumber(body.appraisedValue) ?? asNumber(body.propertyValue);
-  const estimatedSavings = asNumber(body.estimatedSavings);
+  const isTexas = /^(TX|Texas)$/i.test(state) || (!state && ['calculator', 'results-gate', 'report-unlock'].includes(channel)) || intent === 'report_checkout';
+  const estimate = isTexas && body.estimatedSavings != null
+    ? await verifiedTexasEstimate(county, { ...body, propertyValue: appraisedValue })
+    : null;
+  const estimatedSavings = isTexas ? estimate?.annualSavings ?? null : asNumber(body.estimatedSavings);
   const parcelData = asRecord(body.parcelData);
   const parcelId = parcelData && typeof parcelData.propertyId === 'string' ? parcelData.propertyId : null;
 
@@ -135,7 +140,7 @@ export async function captureBeeLead(
       lng,
       acres,
       appraisedValue,
-      estimatedSavings,
+      estimatedSavings: isTexas ? estimatedSavings : estimatedSavings ?? undefined,
       parcelData,
       channel,
       addressSearchId: searchId || undefined,
