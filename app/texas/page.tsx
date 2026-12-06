@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import countiesData from '@/data/texas-counties.json';
 import DeadlineCountdown from '@/app/components/DeadlineCountdown';
 import StateBadge from '@/app/components/StateBadge';
-import { requiredHivesFor } from '@/lib/hive-requirement';
+import { texasEstimate } from '@/lib/texas-estimate';
 import { finishSearch, startSearch } from '@/lib/search-submit-guard';
 import ResultsEmailGate from '@/app/components/ResultsEmailGate';
 
@@ -91,6 +91,7 @@ export default function Home() {
   const [selectedCounty, setSelectedCounty] = useState<County | null>(null);
   const [showCustomize, setShowCustomize] = useState(false);
   const [acres, setAcres] = useState('');
+  const [beeAcres, setBeeAcres] = useState('');
   const [appraisedValue, setAppraisedValue] = useState('');
   const [lead, setLead] = useState<LeadData>({ firstName: '', lastName: '', email: '', phone: '' });
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -268,6 +269,7 @@ export default function Home() {
         return;
       }
 
+      setAcres(''); setBeeAcres(''); setAppraisedValue(''); setParcelData(null);
       setGeocodedAddress(geo);
       setSelectedCounty(matchedCounty);
       setSearchInput(geo.address.replace(/, USA$/, ''));
@@ -338,108 +340,29 @@ export default function Home() {
     if (searchInput.trim()) processAddress(searchInput);
   };
 
-  // Calculation — properly excludes homestead (1 acre + structure) from ag exemption
-  const getDefaultPropertyValue = (county: County): number => {
-    return ['Dallas-Fort Worth', 'Houston', 'Austin', 'San Antonio'].includes(county.region) ? 300000 : 180000;
+  const estimateInputs = {
+    acres: acres || parcelData?.legalArea,
+    beeAcres,
+    propertyValue: appraisedValue || parcelData?.marketValue,
+    landValue: parcelData?.landValue,
+    improvementValue: parcelData?.improvementValue,
   };
-
-  const calculateResults = () => {
-    if (!selectedCounty) return null;
-    const hasParcelAcres = !!(parcelData?.found && parcelData?.legalArea && parcelData.legalArea > 0);
-    const hasParcelValue = !!(parcelData?.found && parcelData?.marketValue && parcelData.marketValue > 0);
-    const totalAcres = acres ? parseFloat(acres) : (hasParcelAcres ? parcelData!.legalArea! : 0);
-    const totalValue = appraisedValue ? parseFloat(appraisedValue) : (hasParcelValue ? parcelData!.marketValue! : getDefaultPropertyValue(selectedCounty));
-    if (isNaN(totalAcres) || isNaN(totalValue) || totalValue <= 0) return null;
-
-    const taxRate = selectedCounty.avgTaxRate / 100;
-    const improvValue = parcelData?.improvementValue || 0;
-    const landValue = parcelData?.landValue || (totalValue - improvValue);
-    const hasHomestead = improvValue > 0 || totalAcres > 2; // assume homestead if improvements exist
-
-    // Homestead: up to 1 acre + structure stays taxed at market rate (can't get ag on that)
-    const homesteadAcres = hasHomestead ? Math.min(1, totalAcres) : 0;
-    const agEligibleAcres = Math.max(0, totalAcres - homesteadAcres);
-
-    // If total property is under the minimum + homestead, it simply doesn't qualify
-    if (totalAcres > 0 && totalAcres < selectedCounty.minAcres + homesteadAcres) {
-      // Still calculate so we can show the message, but savings will be 0
-    }
-
-    // Value of the homestead portion (structure + 1 acre of land)
-    const perAcreLand = totalAcres > 0 ? landValue / totalAcres : 0;
-    const homesteadValue = improvValue + (homesteadAcres * perAcreLand);
-    const agLandMarketValue = Math.max(0, totalValue - homesteadValue);
-
-    // Current taxes: full market value on everything
-    const currentTaxes = totalValue * taxRate;
-
-    // With ag exemption:
-    // - Homestead portion still taxed at market rate
-    // - Ag-eligible land taxed at productivity value (very low)
-    const homesteadTaxes = homesteadValue * taxRate;
-    const agTaxes = agEligibleAcres * selectedCounty.agProductivityValue * taxRate;
-    const totalWithAg = homesteadTaxes + agTaxes;
-
-    const annualSavings = Math.max(0, currentTaxes - totalWithAg);
-    const savingsPercent = currentTaxes > 0 ? (annualSavings / currentTaxes) * 100 : 0;
-
-    // Check if property qualifies
-    const qualifies = agEligibleAcres >= selectedCounty.minAcres;
-
-    // Hive requirements based on ag-eligible acres
-    const requiredHives = requiredHivesFor(selectedCounty, agEligibleAcres);
-
-    // Investment costs
-    const hiveCost = 197;
-    const nucCost = 260;
-    const upfrontPerHive = hiveCost + nucCost; // $457 per hive setup
-    const annualMgmtPerHive = 75; // annual maintenance: mite treatments ~$25, sugar/feed ~$25, replacement parts ~$25
-    const totalUpfront = requiredHives * upfrontPerHive;
-    const annualMgmt = requiredHives * annualMgmtPerHive;
-    const honeyLbsPerHive = 30; // conservative Texas estimate (range: 30-60 lbs)
-    const honeyPricePerLb = 20; // local raw honey, 1 lb jar
-    const totalHoneyLbs = requiredHives * honeyLbsPerHive;
-    const honeyRevenue = totalHoneyLbs * honeyPricePerLb;
-    const netAnnualSavings = annualSavings - annualMgmt + honeyRevenue;
-    const roiMonths = netAnnualSavings > 0 ? Math.ceil((totalUpfront / netAnnualSavings) * 12) : 0;
-
-    return {
-      currentTaxes,
-      totalWithAg,
-      homesteadTaxes,
-      agTaxes,
-      annualSavings,
-      savingsPercent,
-      requiredHives,
-      totalAcres,
-      agEligibleAcres,
-      homesteadAcres,
-      totalValue,
-      homesteadValue,
-      agLandMarketValue,
-      hasHomestead,
-      totalUpfront,
-      annualMgmt,
-      netAnnualSavings,
-      roiMonths,
-      hiveCost,
-      nucCost,
-      honeyLbsPerHive,
-      totalHoneyLbs,
-      honeyRevenue,
-      qualifies,
-    };
-  };
-
-  const results = calculateResults();
+  const results = selectedCounty ? texasEstimate(selectedCounty, estimateInputs) : null;
+  const reportParams = new URLSearchParams(
+    Object.entries(estimateInputs).filter(([, v]) => v != null && v !== '').map(([k, v]) => [k, String(v)]),
+  );
+  if (selectedCounty) reportParams.set('county', selectedCounty.name);
 
   const handleLeadSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!results?.qualifies) return;
     setIsSubmitting(true);
     setLeadError('');
     try {
       const payload = {
         ...lead,
+        state: 'TX',
+        ...estimateInputs,
         address: geocodedAddress?.address || searchInput,
         county: selectedCounty?.name,
         lat: geocodedAddress?.lat,
@@ -474,6 +397,8 @@ export default function Home() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             agentId: agentRef,
+            state: 'TX',
+            ...estimateInputs,
             propertyAddress: geocodedAddress?.address || searchInput,
             county: selectedCounty?.name,
             ownerName: `${lead.firstName} ${lead.lastName}`.trim(),
@@ -490,6 +415,7 @@ export default function Home() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           to: lead.email,
+          ...estimateInputs,
           firstName: lead.firstName,
           county: selectedCounty?.name,
           estimatedSavings: results?.annualSavings,
@@ -511,7 +437,7 @@ export default function Home() {
 
   const startOver = () => {
     setStep('search'); setSearchInput(''); setGeocodedAddress(null); setParcelData(null);
-    setSelectedCounty(null); setSuggestions([]); setAcres(''); setAppraisedValue('');
+    setSelectedCounty(null); setSuggestions([]); setAcres(''); setBeeAcres(''); setAppraisedValue('');
     setSearchError(''); setShowCustomize(false);
     setLead({ firstName: '', lastName: '', email: '', phone: '' });
     setLeadError('');
@@ -814,7 +740,7 @@ export default function Home() {
                   { q: 'How many acres do I need?', a: 'Most Texas counties require between 5 and 20 acres for a beekeeping ag exemption. Some counties accept as few as 5 acres. Our calculator automatically checks your county\'s specific requirements.' },
                   { q: 'How much work is involved?', a: 'Italian honeybees are gentle and low-maintenance. Most beekeepers spend 15-30 minutes per hive per month during active season. We provide complete training and ongoing support to make it easy.' },
                   { q: 'How soon can I qualify?', a: 'If your land already has agricultural history, you may qualify the same tax year. For new agricultural use, Texas requires 5 of 7 years of qualifying ag use. The sooner you start, the sooner you save — and your savings compound every year.' },
-                  { q: 'What about property with a house?', a: 'Your home and the surrounding 1-2 acres (your homestead) remain taxed at market value. The ag exemption applies to your remaining qualifying acreage. Our calculator automatically separates these when estimating your savings.' },
+                  { q: 'What about property with a house?', a: 'Your appraisal district determines which land qualifies. The estimate excludes improvements and reserves one acre for a homesite when improvement data is available.' },
                   { q: 'Do I need beekeeping experience?', a: 'Not at all! BeeKings provides everything you need: hives, bees, equipment, hands-on training, and ongoing support. Many of our most successful customers started with zero experience.' },
                   { q: 'What does "ag exemption" actually mean?', a: 'It\'s technically an agricultural appraisal (1-d-1), not an exemption. Your land is appraised at its productivity value (what it produces agriculturally) instead of market value. For most properties, this reduces the taxable land value by 90-98%.' },
                 ].map(faq => (
@@ -896,9 +822,10 @@ export default function Home() {
               county={selectedCounty.name}
               stateCode="TX"
               stateName="Texas"
-              qualifies={results ? results.qualifies : null}
+              qualifies={null}
               acresKnown={!!results && results.totalAcres > 0}
-              annualSavings={results?.annualSavings ?? null}
+              annualSavings={results?.qualifies ? results.annualSavings : null}
+              estimateInputs={estimateInputs}
               address={geocodedAddress?.address || searchInput}
               lat={geocodedAddress?.lat}
               lng={geocodedAddress?.lng}
@@ -915,55 +842,22 @@ export default function Home() {
               loading={isLoadingParcel}
               onUnlocked={rememberLead}
             >
-            {/* Not Qualified or Missing Data Message */}
             {results && !results.qualifies && (
-              <div style={{ background: C.white, borderRadius: '0 0 16px 16px', padding: '32px 24px', textAlign: 'center', marginBottom: 24, border: '1px solid #D5EAFF', borderTop: '1px solid #e2e8f0' }}>
-                <div style={{ fontSize: 48, marginBottom: 16 }}>🐝</div>
-                {results.totalAcres === 0 ? (
-                  <>
-                    <h2 style={{ fontSize: 22, fontWeight: 800, color: C.navy, marginBottom: 12 }}>We Couldn&apos;t Find Your Property Size</h2>
-                    <p style={{ fontSize: 15, color: C.gray, lineHeight: 1.6, maxWidth: 400, margin: '0 auto 16px' }}>
-                      We verified your address but couldn&apos;t pull acreage data from county records. This can happen with rural properties or if the data source was temporarily unavailable.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => handleSearch()}
-                      style={{ background: C.blue, color: C.white, fontWeight: 700, fontSize: 14, padding: '10px 24px', borderRadius: 10, border: 'none', cursor: 'pointer', fontFamily: 'inherit', marginBottom: 20 }}
-                    >
-                      🔄 Try Again
-                    </button>
-                    <p style={{ fontSize: 13, color: C.gray, marginBottom: 16 }}>Or enter your property size manually:</p>
-                    <div style={{ maxWidth: 300, margin: '0 auto 20px' }}>
-                      <label style={{ display: 'block', fontSize: 14, fontWeight: 700, color: C.navy, marginBottom: 6, textAlign: 'left' }}>How many acres is your property?</label>
-                      <input type="number" value={acres} onChange={(e) => setAcres(e.target.value)} placeholder={`Min. ${selectedCounty?.minAcres} acres needed`}
-                        style={{ width: '100%', padding: '14px 16px', border: '2px solid #D5EAFF', borderRadius: 10, fontSize: 18, fontWeight: 600, color: C.navy, fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box', textAlign: 'center' }} />
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <h2 style={{ fontSize: 22, fontWeight: 800, color: C.navy, marginBottom: 12 }}>Not Enough Land to Qualify</h2>
-                    <p style={{ fontSize: 15, color: C.gray, lineHeight: 1.6, maxWidth: 420, margin: '0 auto 20px' }}>
-                      {results.totalAcres <= 1 ? (
-                        <>Your property is only <strong style={{ color: C.navy }}>{results.totalAcres < 1 ? 'under 1 acre' : '1 acre'}</strong> — you&apos;d need at least <strong style={{ color: C.navy }}>{selectedCounty?.minAcres} acres</strong> (plus your homestead) to qualify for a beekeeping ag exemption in {selectedCounty?.name} County.</>
-                      ) : (
-                        <>Your property has <strong style={{ color: C.navy }}>{results.agEligibleAcres.toFixed(1)} ag-eligible acres</strong>, but {selectedCounty?.name} County requires at least <strong style={{ color: C.navy }}>{selectedCounty?.minAcres} acres</strong> beyond your 1-acre homestead to qualify.</>
-                      )}
-                    </p>
-                    <p style={{ fontSize: 13, color: '#92400E', background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: 10, padding: '10px 16px', maxWidth: 420, margin: '0 auto 20px', lineHeight: 1.5 }}>
-                      💡 Our data may not be 100% accurate — if you know your actual acreage, use the form below to get a better estimate.
-                    </p>
-                    <div style={{ maxWidth: 300, margin: '0 auto 16px' }}>
-                      <input type="number" value={acres} onChange={(e) => setAcres(e.target.value)} placeholder="Enter your actual acres"
-                        style={{ width: '100%', padding: '14px 16px', border: '2px solid #D5EAFF', borderRadius: 10, fontSize: 18, fontWeight: 600, color: C.navy, fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box', textAlign: 'center' }} />
-                    </div>
-                    <p style={{ fontSize: 14, color: C.gray, marginBottom: 16 }}>
-                      Or try a different address:
-                    </p>
-                    <button onClick={startOver} style={{ background: C.blue, color: C.white, fontWeight: 700, fontSize: 16, padding: '14px 32px', borderRadius: 12, border: 'none', cursor: 'pointer', fontFamily: 'inherit' }}>
-                      Search Another Property →
-                    </button>
-                  </>
-                )}
+              <div style={{ background: C.white, borderRadius: 16, padding: 24, marginBottom: 24 }}>
+                <h2 style={{ fontSize: 22, fontWeight: 800 }}>No savings estimate yet</h2>
+                <p style={{ margin: '10px 0 16px' }}>
+                  {results.issue === 'too-small' ? 'This acreage is below the minimum modeled for beekeeping.'
+                    : results.issue === 'choose-portion' ? 'Enter only the acres you plan to use for beekeeping, not the whole tract.'
+                    : results.issue === 'invalid-portion' ? 'The beekeeping area must fit within the available land and meet the county minimum and state maximum.'
+                    : 'Enter the total acreage and property market value to model savings.'}
+                  {' '}Texas requires 5–20 acres used for beekeeping. Your appraisal district determines eligibility.
+                </p>
+                <div className="r-grid2">
+                  <label>Total property acres<input type="number" step="any" min="0" value={acres} onChange={(e) => setAcres(e.target.value)} /></label>
+                  <label>Acres used for beekeeping<input type="number" step="any" min="0" value={beeAcres} onChange={(e) => setBeeAcres(e.target.value)} /></label>
+                  <label>Property market value<input type="number" step="any" min="0" value={appraisedValue} onChange={(e) => setAppraisedValue(e.target.value)} /></label>
+                </div>
+                <a href={`/guide?county=${encodeURIComponent(selectedCounty.name)}`} style={{ color: C.blue }}>Read the general county guide</a>
               </div>
             )}
             {results && results.qualifies && (
@@ -972,7 +866,7 @@ export default function Home() {
                 <div className="r-result-num" style={{ ...gradientText, fontWeight: 900, lineHeight: 1 }}>
                   {fmtMoney(results.annualSavings)}
                 </div>
-                <p style={{ fontSize: 15, color: C.gray, marginTop: 8 }}>per year on property taxes</p>
+                <p style={{ fontSize: 15, color: C.gray, marginTop: 8 }}>per year if approved. This is a model, not an eligibility determination.</p>
                 <button onClick={() => { setStep('signup'); track('cta_savings_top', { county: selectedCounty.name, savings: results?.annualSavings }); trackContact('engage', { event: 'started_signup' }); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
                   className="cta-wiggle cta-green">
                   📋 Get Your Free {selectedCounty.name} County Guide
@@ -1074,15 +968,15 @@ export default function Home() {
                     {/* Savings callout */}
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px', background: '#FFF8EE', borderRadius: 10, border: '1px solid #F0DBA8' }}>
                       <span style={{ fontSize: 20 }}>💰</span>
-                      <span style={{ fontSize: 15, fontWeight: 700, color: C.greenDark }}>You save {fmtMoney(results.annualSavings)}/yr ({results.savingsPercent.toFixed(0)}% reduction)</span>
+                      <span style={{ fontSize: 15, fontWeight: 700, color: C.greenDark }}>Modeled savings: {fmtMoney(results.annualSavings)}/yr ({results.savingsPercent.toFixed(0)}% reduction)</span>
                     </div>
                   </div>
 
                   {/* Homestead note */}
-                  {results.hasHomestead && (
+                  {results.qualifies && (
                     <div style={{ background: '#FFFBEB', border: '1px solid #FDE68A', borderRadius: 12, padding: '12px 16px', marginBottom: 16, fontSize: 13, color: '#92400E', lineHeight: 1.5 }}>
-                      <strong>📝 Note:</strong> Your homestead ({results.homesteadAcres} acre + structure, valued at {fmtMoney(results.homesteadValue)}) continues to be taxed at market rate.
-                      The ag exemption applies to the remaining <strong>{results.agEligibleAcres.toFixed(results.agEligibleAcres % 1 ? 2 : 0)} acres</strong>.
+                      <strong>Model assumptions:</strong> Improvements and land outside the modeled beekeeping area remain at market value. The model reserves one acre as a homesite when improvement data is present. It uses the county’s reference tax rate, not your actual tax bill.
+                      This estimate applies special appraisal to <strong>{results.agEligibleAcres.toFixed(results.agEligibleAcres % 1 ? 2 : 0)} acres</strong>.
                     </div>
                   )}
 
@@ -1129,27 +1023,11 @@ export default function Home() {
                     <span style={{ fontSize: 15, fontWeight: 700, color: C.navy }}>-{fmtMoney(results.annualMgmt)}/yr</span>
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 14px', background: '#FFFBEB', borderRadius: 10, marginBottom: 16, border: '1px solid #FDE68A' }}>
-                    <div>
-                      <span style={{ fontSize: 14, color: '#92400E' }}>🍯 Honey production ({results.totalHoneyLbs} lbs × $20/jar)</span>
-                      <p style={{ fontSize: 12, color: '#B45309', marginTop: 2 }}>{results.requiredHives} hive{results.requiredHives > 1 ? 's' : ''} × ~{results.honeyLbsPerHive} lbs each</p>
-                    </div>
-                    <span style={{ fontSize: 15, fontWeight: 700, color: '#92400E' }}>+{fmtMoney(results.honeyRevenue)}/yr</span>
-                  </div>
-
-                  {results.netAnnualSavings > 0 && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px', background: '#FFF8EE', borderRadius: 10, border: '1px solid #F0DBA8' }}>
-                      <span style={{ fontSize: 20 }}>📈</span>
-                      <div>
-                        <p style={{ fontSize: 15, fontWeight: 700, color: C.greenDark }}>
-                          Total annual benefit: {fmtMoney(results.netAnnualSavings)}/yr
-                        </p>
-                        <p style={{ fontSize: 13, color: C.gray, marginTop: 2 }}>
-                          Startup cost pays for itself in ~{results.roiMonths} month{results.roiMonths !== 1 ? 's' : ''}
-                        </p>
-                      </div>
-                    </div>
-                  )}
+                  <p style={{ fontSize: 14, marginBottom: 12 }}>
+                    {results.roiMonths === null ? 'Modeled tax savings do not cover annual upkeep.'
+                      : `Estimated payback: ~${results.roiMonths} months after tax savings begin, after annual upkeep.`}
+                    {' '}Honey sales are not included.
+                  </p>
 
                   {/* Free Guide CTA */}
                   <button onClick={() => { setStep('signup'); track('cta_investment', { county: selectedCounty.name, savings: results?.annualSavings }); trackContact('engage', { event: 'started_signup' }); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
@@ -1174,13 +1052,16 @@ export default function Home() {
                       <div className="r-grid2">
                         <div>
                           <label style={{ display: 'block', fontSize: 14, fontWeight: 700, color: C.navy, marginBottom: 8 }}>Acres</label>
-                          <input type="number" value={acres} onChange={(e) => setAcres(e.target.value)} placeholder="10"
+                          <input type="number" value={acres} onChange={(e) => setAcres(e.target.value)} placeholder="Total acres" step="any"
                             style={{ width: '100%', padding: '12px 16px', border: '2px solid #e2e8f0', borderRadius: 10, fontSize: 16, fontWeight: 600, color: C.navy, fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box' }} />
                           <p style={{ fontSize: 12, color: C.gray, marginTop: 4 }}>Min. {selectedCounty.minAcres} acres required</p>
+                          <label style={{ display: 'block', marginTop: 8 }}>Acres used for beekeeping
+                            <input type="number" step="any" min="0" value={beeAcres} onChange={(e) => setBeeAcres(e.target.value)} />
+                          </label>
                         </div>
                         <div>
-                          <label style={{ display: 'block', fontSize: 14, fontWeight: 700, color: C.navy, marginBottom: 8 }}>Appraised Value</label>
-                          <input type="number" value={appraisedValue} onChange={(e) => setAppraisedValue(e.target.value)} placeholder="180000"
+                          <label style={{ display: 'block', fontSize: 14, fontWeight: 700, color: C.navy, marginBottom: 8 }}>Property market value</label>
+                          <input type="number" value={appraisedValue} onChange={(e) => setAppraisedValue(e.target.value)} placeholder="Market value"
                             style={{ width: '100%', padding: '12px 16px', border: '2px solid #e2e8f0', borderRadius: 10, fontSize: 16, fontWeight: 600, color: C.navy, fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box' }} />
                         </div>
                       </div>
@@ -1192,7 +1073,7 @@ export default function Home() {
                 <div style={{ background: C.white, borderRadius: 16, boxShadow: '0 2px 12px rgba(0,0,0,0.06)', padding: 24, marginBottom: 32, border: '1px solid #e2e8f0' }}>
                   <h3 style={{ fontWeight: 700, color: C.navy, fontSize: 17, marginBottom: 16 }}>What you&apos;ll need</h3>
                   {[
-                    { label: `${results.requiredHives} beehive${results.requiredHives > 1 ? 's' : ''}`, sub: `Required for ${results.agEligibleAcres.toFixed(results.agEligibleAcres % 1 ? 2 : 0)} ag-eligible acres in ${selectedCounty.name} County` },
+                    { label: `${results.requiredHives} beehive${results.requiredHives > 1 ? 's' : ''}`, sub: `Modeled for ${results.agEligibleAcres.toFixed(results.agEligibleAcres % 1 ? 2 : 0)} beekeeping acres in ${selectedCounty.name} County` },
                     { label: 'Ag exemption application', sub: `Filed with ${selectedCounty.cad.name}` },
                     { label: 'Ongoing agricultural use', sub: '5 of 7 years to maintain status' },
                   ].map(item => (
@@ -1222,7 +1103,7 @@ export default function Home() {
       )}
 
       {/* ===== STEP 3: SIGNUP ===== */}
-      {step === 'signup' && selectedCounty && results && (
+      {step === 'signup' && selectedCounty && results?.qualifies && (
         <section className="fade-in" style={{ background: C.sky, minHeight: 'calc(100vh - 64px)' }}>
           <div style={{ maxWidth: 560, margin: '0 auto', padding: '40px 24px 80px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginBottom: 40 }}>
@@ -1300,7 +1181,7 @@ export default function Home() {
       )}
 
       {/* ===== STEP 4: THANK YOU ===== */}
-      {step === 'thankyou' && selectedCounty && results && (
+      {step === 'thankyou' && selectedCounty && results?.qualifies && (
         <section className="fade-in" style={{ background: C.sky, minHeight: 'calc(100vh - 64px)' }}>
           <div style={{ maxWidth: 560, margin: '0 auto', padding: '60px 24px 80px', textAlign: 'center' }}>
             <div style={{ fontSize: 64, marginBottom: 24 }}>🎉</div>
@@ -1317,7 +1198,7 @@ export default function Home() {
             {/* Enhanced Report Upsell */}
             <div style={{ background: C.white, borderRadius: 20, padding: '28px 24px', marginBottom: 32, border: '1px solid #e2e8f0', boxShadow: '0 4px 24px rgba(0,0,0,0.08)' }}>
               <p style={{ fontSize: 13, fontWeight: 700, color: C.gray, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 12 }}>Want even more?</p>
-              <a href={`/report?county=${encodeURIComponent(selectedCounty.name)}&acres=${acres || parcelData?.legalArea || 10}&propertyValue=${appraisedValue || parcelData?.marketValue || 300000}&taxRate=${selectedCounty.avgTaxRate}&name=${encodeURIComponent((lead.firstName + ' ' + lead.lastName).trim())}&email=${encodeURIComponent(lead.email)}`}
+              <a href={`/report?${reportParams.toString()}`}
                 target="_blank" rel="noopener noreferrer"
                 className="cta-wiggle cta-green"
                 style={{ marginTop: 0, marginBottom: 20 }}>

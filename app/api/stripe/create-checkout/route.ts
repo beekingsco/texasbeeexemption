@@ -1,3 +1,4 @@
+import { verifiedTexasEstimate } from '@/lib/texas-estimate-server';
 import { NextRequest, NextResponse } from 'next/server';
 import Stripe from 'stripe';
 import { stripe, getOrCreatePrice, TierKey, TIERS } from '@/lib/stripe';
@@ -31,8 +32,13 @@ export async function POST(req: NextRequest) {
           { status: 400 },
         );
       }
+      const estimate = await verifiedTexasEstimate(county, propertyData ?? {});
+      if (!estimate) {
+        return NextResponse.json({ error: 'Start with a valid Texas property estimate before buying a report.' }, { status: 400 });
+      }
       try {
         await captureBeeLead(req, {
+          ...propertyData,
           email: checkoutEmail,
           name: customerName || propertyData?.name || '',
           address: propertyData?.address || '',
@@ -40,7 +46,7 @@ export async function POST(req: NextRequest) {
           state: propertyData?.state || '',
           acres: propertyData?.acres,
           appraisedValue: propertyData?.propertyValue,
-          estimatedSavings: propertyData?.estimatedSavings,
+          estimatedSavings: estimate.annualSavings,
           lat: propertyData?.lat,
           lng: propertyData?.lng,
         }, 'report_checkout');

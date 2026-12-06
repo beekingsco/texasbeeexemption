@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import suppliersData from '@/data/texas-nuc-suppliers.json';
 import { loadTexasCounties } from '@/lib/county-rules';
 import type { CountyRules } from '@/lib/county-types';
-import { requiredHivesFor } from '@/lib/hive-requirement';
+import { texasEstimate, texasEstimateParams } from '@/lib/texas-estimate';
 
 type County = CountyRules;
 
@@ -38,9 +38,6 @@ const regionMapping: Record<string, string[]> = {
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const countyName = searchParams.get('county');
-  const acresStr = searchParams.get('acres');
-  const propertyValueStr = searchParams.get('propertyValue');
-  const taxRateStr = searchParams.get('taxRate');
   const name = searchParams.get('name') || 'Property Owner';
   const email = searchParams.get('email') || '';
 
@@ -57,34 +54,10 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'County not found' }, { status: 404 });
   }
 
-  const acres = acresStr ? parseFloat(acresStr) : 10;
-  const propertyValue = propertyValueStr ? parseFloat(propertyValueStr) : 300000;
-  const taxRate = taxRateStr ? parseFloat(taxRateStr) : county.avgTaxRate;
-
-  // Calculations
-  const effectiveTaxRate = taxRate / 100;
-  const homesteadAcres = Math.min(1, acres);
-  const agEligibleAcres = Math.max(0, acres - homesteadAcres);
-  const perAcreLandValue = acres > 0 ? (propertyValue * 0.6) / acres : 0; // estimate 60% land
-  const homesteadValue = propertyValue * 0.4 + homesteadAcres * perAcreLandValue; // improvements + 1 acre
-  const currentTaxes = propertyValue * effectiveTaxRate;
-  const homesteadTaxes = homesteadValue * effectiveTaxRate;
-  const agTaxes = agEligibleAcres * county.agProductivityValue * effectiveTaxRate;
-  const totalWithAg = homesteadTaxes + agTaxes;
-  const annualSavings = Math.max(0, currentTaxes - totalWithAg);
-
-  const requiredHives = requiredHivesFor(county, agEligibleAcres);
-
-  // Equipment costs
-  const hiveCost = 197;
-  const nucCost = 260;
-  const totalUpfront = requiredHives * (hiveCost + nucCost);
-  const annualMaintenance = requiredHives * 75;
-  const honeyRevenue = requiredHives * 30 * 20;
-  const netAnnualBenefit = annualSavings - annualMaintenance + honeyRevenue;
-  const roiMonths =
-    netAnnualBenefit > 0 ? Math.ceil((totalUpfront / netAnnualBenefit) * 12) : 0;
-
+  const estimate = texasEstimate(county, texasEstimateParams(searchParams));
+  if (!estimate.qualifies) {
+    return NextResponse.json({ error: 'Enter valid acreage and market value in the Texas calculator before requesting a report.' }, { status: 400 });
+  }
   // Supplier matching
   const suppliers = suppliersData as Supplier[];
   const matchedRegions = regionMapping[county.region] || ['Central'];
@@ -95,28 +68,14 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     county,
     calculations: {
-      acres,
-      propertyValue,
-      taxRate,
-      effectiveTaxRate,
-      homesteadAcres,
-      agEligibleAcres,
-      homesteadValue,
-      currentTaxes,
-      homesteadTaxes,
-      agTaxes,
-      totalWithAg,
-      annualSavings,
-      requiredHives,
-      totalUpfront,
-      annualMaintenance,
-      honeyRevenue,
-      netAnnualBenefit,
-      roiMonths,
-      fiveYearSavings: annualSavings * 5,
-      tenYearSavings: annualSavings * 10,
-      hiveCost,
-      nucCost,
+      ...estimate,
+      acres: estimate.totalAcres,
+      propertyValue: estimate.totalValue,
+      taxRate: county.avgTaxRate,
+      annualMaintenance: estimate.annualMgmt,
+      netAnnualBenefit: estimate.netAnnualSavings,
+      fiveYearSavings: estimate.annualSavings * 5,
+      tenYearSavings: estimate.annualSavings * 10,
     },
     personalInfo: {
       name,

@@ -3,7 +3,7 @@
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import countiesData from '@/data/texas-counties.json';
-import { requiredHivesFor } from '@/lib/hive-requirement';
+import { texasEstimate, texasEstimateParams } from '@/lib/texas-estimate';
 import suppliersData from '@/data/texas-nuc-suppliers.json';
 import amazonProducts from '@/data/amazon-products.json';
 import verifiedProducts from '@/data/verified-products.json';
@@ -101,9 +101,8 @@ function PageFooter({ name, county }: { name: string; county: string }) {
 function ReportContent() {
   const params = useSearchParams();
   const countyName = params.get('county') || '';
-  const acresParam = parseFloat(params.get('acres') || '10');
-  const propertyValue = parseFloat(params.get('propertyValue') || '300000');
-  const taxRateParam = params.get('taxRate');
+  const estimateInputs = texasEstimateParams(params);
+  const { beeAcres, landValue, improvementValue } = estimateInputs;
   const name = params.get('name') || 'Property Owner';
   const email = params.get('email') || '';
 
@@ -132,30 +131,11 @@ function ReportContent() {
     );
   }
 
-  /* ── Calculations ── */
-  const acres = acresParam;
-  const taxRate = taxRateParam ? parseFloat(taxRateParam) : county.avgTaxRate;
-  const effectiveTaxRate = taxRate / 100;
-  const homesteadAcres = Math.min(1, acres);
-  const agEligibleAcres = Math.max(0, acres - homesteadAcres);
-  const perAcreLandValue = acres > 0 ? (propertyValue * 0.6) / acres : 0;
-  const homesteadValue = propertyValue * 0.4 + homesteadAcres * perAcreLandValue;
-  const currentTaxes = propertyValue * effectiveTaxRate;
-  const homesteadTaxes = homesteadValue * effectiveTaxRate;
-  const agTaxes = agEligibleAcres * county.agProductivityValue * effectiveTaxRate;
-  const totalWithAg = homesteadTaxes + agTaxes;
-  const annualSavings = Math.max(0, currentTaxes - totalWithAg);
-  const savingsPercent = currentTaxes > 0 ? (annualSavings / currentTaxes) * 100 : 0;
-
-  const requiredHives = requiredHivesFor(county, agEligibleAcres);
-
-  const hiveCost = 197;
-  const nucCost = 260;
-  const totalUpfront = requiredHives * (hiveCost + nucCost);
-  const annualMaintenance = requiredHives * 75;
-  const honeyRevenue = requiredHives * 30 * 20;
-  const netAnnualBenefit = annualSavings - annualMaintenance + honeyRevenue;
-  const roiMonths = netAnnualBenefit > 0 ? Math.ceil((totalUpfront / netAnnualBenefit) * 12) : 0;
+  const estimate = texasEstimate(county, estimateInputs);
+  const { totalAcres: acres, totalValue: propertyValue, currentTaxes, homesteadAcres, agEligibleAcres,
+    totalWithAg, annualSavings, savingsPercent, requiredHives,
+    hiveCost, nucCost, totalUpfront, annualMgmt: annualMaintenance, netAnnualSavings: netAnnualBenefit, roiMonths } = estimate;
+  const taxRate = county.avgTaxRate;
 
   /* ── Supplier matching ── */
   const matchedRegions = regionMapping[county.region] || ['Central'];
@@ -323,7 +303,9 @@ function ReportContent() {
       if (saved?.county && !countyName) propertyData.county = saved.county;
       if (acres) propertyData.acres = String(acres);
       if (propertyValue) propertyData.propertyValue = String(propertyValue);
-      if (taxRateParam) propertyData.taxRate = taxRateParam;
+      if (beeAcres) propertyData.beeAcres = beeAcres;
+      if (landValue) propertyData.landValue = landValue;
+      if (improvementValue) propertyData.improvementValue = improvementValue;
       if (annualSavings) propertyData.estimatedSavings = String(Math.round(annualSavings));
 
       const res = await fetch('/api/stripe/create-checkout', {
@@ -362,7 +344,7 @@ function ReportContent() {
       checkoutBusyRef.current = false;
       setCheckoutBusy(false);
     }
-  }, [acres, propertyValue, taxRateParam, countyName, annualSavings]);
+  }, [acres, propertyValue, beeAcres, landValue, improvementValue, countyName, annualSavings]);
 
   const handleUnlock = useCallback(() => {
     const saved = readStoredUnlock();
@@ -375,6 +357,14 @@ function ReportContent() {
     }
     void startCheckout(knownEmail, knownName);
   }, [checkoutEmail, checkoutName, startCheckout]);
+
+  if (!estimate.qualifies) return (
+    <main className="min-h-screen p-10" style={{ background: colors.cream }}>
+      <h1 className="text-2xl font-bold">No savings estimate available</h1>
+      <p>Enter the total acreage, eligible beekeeping area, and market value in the Texas calculator.</p>
+      <a href="/texas" className="underline">Return to the Texas calculator</a>
+    </main>
+  );
 
   return (
     <div className="report-wrapper" style={{ background: colors.cream, fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif' }}>
@@ -621,10 +611,10 @@ function ReportContent() {
 
           <div style={{ background: '#fffbeb', borderLeft: `4px solid ${colors.gold}`, borderRadius: '0 8px 8px 0', padding: '16px 20px' }}>
             <p style={{ fontWeight: 800, color: '#92400e', fontSize: 16 }}>
-              🎉 You save {fmtMoney(annualSavings)} per year ({savingsPercent.toFixed(0)}% reduction)
+              🎉 Modeled savings: {fmtMoney(annualSavings)} per year ({savingsPercent.toFixed(0)}% reduction)
             </p>
             <p style={{ fontSize: 13, color: '#b45309', marginTop: 4, opacity: 0.8 }}>
-              That&apos;s {fmtMoney(Math.round(annualSavings / 12))} back in your pocket every month
+              If approved, before annual beekeeping costs. Actual savings depend on your appraisal and taxing units.
             </p>
           </div>
         </div>
@@ -663,18 +653,17 @@ function ReportContent() {
             <div style={{ textAlign: 'center', flex: '1 1 140px', maxWidth: 200, padding: '16px 12px', background: 'white', borderRadius: 10, border: '1px solid #d1d5db' }}>
               <p style={{ fontSize: 11, fontWeight: 700, color: colors.darkGreen, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>Annual return</p>
               <p style={{ fontSize: 24, fontWeight: 900, color: colors.darkGreen, lineHeight: 1.1 }}>{fmtMoney(netAnnualBenefit)}</p>
-              <p style={{ fontSize: 11, color: '#888', marginTop: 4 }}>savings + honey − upkeep</p>
+              <p style={{ fontSize: 11, color: '#888', marginTop: 4 }}>modeled tax savings less annual upkeep</p>
             </div>
             <div style={{ textAlign: 'center', flex: '1 1 140px', maxWidth: 200, padding: '16px 12px', background: 'white', borderRadius: 10, border: '1px solid #d1d5db' }}>
               <p style={{ fontSize: 11, fontWeight: 700, color: '#b45309', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }}>Payback period</p>
-              <p style={{ fontSize: 24, fontWeight: 900, color: '#b45309', lineHeight: 1.1 }}>~{roiMonths} mo</p>
-              <p style={{ fontSize: 11, color: '#888', marginTop: 4 }}>then it&apos;s pure savings</p>
+              <p style={{ fontSize: 24, fontWeight: 900, color: '#b45309', lineHeight: 1.1 }}>{roiMonths === null ? 'Not reached' : `~${roiMonths} mo`}</p>
+              <p style={{ fontSize: 11, color: '#888', marginTop: 4 }}>after tax savings begin</p>
             </div>
           </div>
           <div style={{ borderTop: '1px solid rgba(26,86,219,0.15)', paddingTop: 16 }}>
             {[
               { label: 'Tax savings', value: `+${fmtMoney(annualSavings)}`, color: '#15803d' },
-              { label: 'Honey you can sell', value: `+${fmtMoney(honeyRevenue)}`, color: '#b45309' },
               { label: 'Yearly upkeep', value: `−${fmtMoney(annualMaintenance)}`, color: '#dc2626' },
             ].map((item) => (
               <div key={item.label} className="flex justify-between items-center" style={{ padding: '8px 0' }}>
@@ -683,7 +672,7 @@ function ReportContent() {
               </div>
             ))}
             <div className="flex justify-between items-center" style={{ padding: '12px 0', borderTop: '2px solid rgba(26,86,219,0.2)', marginTop: 8 }}>
-              <span style={{ fontWeight: 800, color: '#222' }}>You come out ahead</span>
+              <span style={{ fontWeight: 800, color: '#222' }}>Estimated net after upkeep</span>
               <span style={{ fontWeight: 800, color: colors.darkGreen, fontSize: 18 }}>{fmtMoney(netAnnualBenefit)}/yr</span>
             </div>
           </div>
@@ -695,10 +684,10 @@ function ReportContent() {
           <h3 style={{ fontSize: 18, fontWeight: 900, color: '#222', marginBottom: 20 }}>How We Calculated This</h3>
           <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
             {[
-              { label: 'Your tax rate', value: `${taxRate.toFixed(2)}%` },
+              { label: 'Modeled tax rate', value: `${taxRate.toFixed(2)}%` },
               { label: 'Farmland value per acre', value: `${fmtMoney(county.agProductivityValue)}` },
-              { label: 'Home site', value: `${homesteadAcres} acre` },
-              { label: 'Farmable land', value: `${agEligibleAcres.toFixed(1)} acres` },
+              { label: 'Modeled home site', value: `${homesteadAcres} acre` },
+              { label: 'Modeled beekeeping area', value: `${agEligibleAcres.toFixed(1)} acres` },
               { label: 'Hives you need', value: `${requiredHives}` },
               { label: 'Region', value: county.region },
             ].map(d => (

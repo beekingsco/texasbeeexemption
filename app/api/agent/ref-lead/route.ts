@@ -1,3 +1,4 @@
+import { verifiedTexasEstimate } from '@/lib/texas-estimate-server';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAgentById, addAgentLead } from '@/lib/agent-storage';
 import { AgentLead } from '@/lib/types/agent';
@@ -20,7 +21,7 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const { agentId, propertyAddress, county, ownerName, acres, appraisedValue, estimatedSavings, email } = body;
+    const { agentId, propertyAddress, county, ownerName, acres, appraisedValue, email } = body;
 
     if (!agentId || !propertyAddress) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
@@ -43,6 +44,9 @@ export async function POST(req: NextRequest) {
     if (agent.subscription?.status === 'cancelled') {
       return NextResponse.json({ error: 'Agent subscription inactive' }, { status: 400 });
     }
+
+    const estimate = await verifiedTexasEstimate(county, { ...body, propertyValue: body.propertyValue ?? appraisedValue });
+    const estimatedSavings = estimate?.annualSavings ?? undefined;
 
     const lead: AgentLead = {
       id: crypto.randomUUID(),

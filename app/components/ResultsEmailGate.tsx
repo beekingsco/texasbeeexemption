@@ -27,6 +27,7 @@ type Props = {
   qualifies: boolean | null;
   acresKnown: boolean;
   annualSavings: number | null;
+  estimateInputs?: Record<string, unknown>;
   address?: string;
   lat?: number | null;
   lng?: number | null;
@@ -68,6 +69,7 @@ export default function ResultsEmailGate({
   qualifies,
   acresKnown,
   annualSavings,
+  estimateInputs,
   address,
   lat,
   lng,
@@ -120,6 +122,7 @@ export default function ResultsEmailGate({
           acres: acres ?? null,
           appraisedValue: appraisedValue ?? null,
           estimatedSavings: annualSavings ?? null,
+          ...estimateInputs,
           parcelData: parcelData ?? null,
           source: 'results-gate',
         }),

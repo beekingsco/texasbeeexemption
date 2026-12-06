@@ -1,3 +1,4 @@
+import { verifiedTexasEstimate } from '@/lib/texas-estimate-server';
 import { NextRequest, NextResponse } from 'next/server';
 import { notifyFromRequest } from '@/lib/notify';
 
@@ -120,13 +121,20 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { to, firstName, county, estimatedSavings, acres, requiredHives } = body;
+    const { to, firstName, county } = body;
+    let { estimatedSavings, acres, requiredHives } = body;
     const stateName = typeof body.stateName === 'string' && body.stateName.trim()
       ? body.stateName.trim()
       : 'Texas';
 
     if (!to || !firstName || !county) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
+    }
+
+    if (/^(TX|Texas)$/i.test(stateName)) {
+      const estimate = await verifiedTexasEstimate(county, body);
+      if (!estimate) return NextResponse.json({ error: 'No valid Texas estimate. Use the general county guide.' }, { status: 400 });
+      ({ annualSavings: estimatedSavings, totalAcres: acres, requiredHives } = estimate);
     }
 
     const guideUrl = `https://beeexemption.com/guide?county=${encodeURIComponent(county)}`;
@@ -151,7 +159,7 @@ export async function POST(req: NextRequest) {
       body: JSON.stringify({
         from: `Bee Exemption <${FROM_EMAIL}>`,
         to: [to],
-        subject: `Your ${county} County Bee Exemption Guide — Save $${(estimatedSavings || 0).toLocaleString()}/yr`,
+        subject: /^(TX|Texas)$/i.test(stateName) ? `Your ${county} County Bee Exemption Guide` : `Your ${county} County Bee Exemption Guide — Save $${(estimatedSavings || 0).toLocaleString()}/yr`,
         html,
       }),
     });
