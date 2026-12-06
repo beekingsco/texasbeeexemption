@@ -140,7 +140,7 @@ export async function captureBeeLead(
       lng,
       acres,
       appraisedValue,
-      estimatedSavings,
+      estimatedSavings: isTexas ? estimatedSavings : estimatedSavings ?? undefined,
       parcelData,
       channel,
       addressSearchId: searchId || undefined,

@@ -100,7 +100,7 @@ function GuideContent() {
 
       <h3>Why It Matters</h3>
       <p>
-        For most properties in {county.name} County, this reduces the taxable value of your <strong>land</strong> by <strong>90-98%</strong>. Your home and immediate surrounding area (typically 1 acre) remain at market value, but all qualifying acreage gets the dramatically reduced rate.
+        If approved, only the qualifying land receives productivity appraisal. Actual savings depend on the market and productivity values, your taxing units and the land that qualifies.
       </p>
 
       <div className="highlight">
@@ -108,8 +108,7 @@ function GuideContent() {
         <ul>
           <li><strong>Average tax rate:</strong> {taxRate}%</li>
           <li><strong>Agricultural productivity value:</strong> ~${agValue}/acre</li>
-          <li><strong>Typical market value of land:</strong> $5,000–$25,000/acre</li>
-          <li><strong>Potential tax reduction:</strong> 80-95% on qualifying acreage</li>
+          <li>Confirm current rates and valuations with the appraisal district.</li>
         </ul>
       </div>
 
@@ -120,7 +119,7 @@ function GuideContent() {
           <tr><th>Requirement</th><th>Details</th></tr>
         </thead>
         <tbody>
-          <tr><td>Minimum acreage</td><td><strong>{county.minAcres} acres</strong></td></tr>
+          <tr><td>Area used for beekeeping</td><td><strong>5–20 acres under Texas law</strong>; confirm local requirements with the appraisal district.</td></tr>
           <tr><td>Minimum hives</td><td><strong>{county.minHives} active bee colonies</strong></td></tr>
           <tr><td>Additional hives</td><td>1 hive per {county.additionalHivesPer} additional acres</td></tr>
           <tr><td>Agricultural history</td><td>5 of preceding 7 tax years of qualifying use</td></tr>
@@ -214,7 +213,7 @@ function GuideContent() {
       <div className="warning">
         <strong>⚠️ Rollback Taxes Warning</strong>
         <p>
-          If you stop qualifying for the ag exemption after receiving it, the county can assess <strong>rollback taxes</strong> for up to 5 years. Rollback taxes are the difference between what you paid with the ag valuation and what you would have paid at market value, <strong>plus 7% interest per year</strong>.
+          A change in how land is used may trigger additional taxes. Ask the appraisal district to confirm the current rules and any potential amount before changing how you use the property.
         </p>
         <p><strong>How to avoid rollback taxes:</strong></p>
         <ul>
@@ -240,7 +239,7 @@ function GuideContent() {
           <ul>
             <li>Initial setup: $250–$500/hive</li>
             <li>Annual maintenance: ~$100/hive</li>
-            <li>ROI from tax savings: 500–2,000%+</li>
+            <li>Payback varies with actual tax savings, setup, upkeep and the date special appraisal begins.</li>
           </ul>
         </div>
         <div>

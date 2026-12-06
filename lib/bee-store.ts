@@ -236,7 +236,7 @@ export async function updateBeeLead(id: string, patch: Partial<BeeLead>): Promis
   if (patch.lng != null) row.lng = patch.lng;
   if (patch.acres != null) row.acres = patch.acres;
   if (patch.appraisedValue != null) row.appraised_value = patch.appraisedValue;
-  if (patch.estimatedSavings != null) row.estimated_savings = patch.estimatedSavings;
+  if (patch.estimatedSavings !== undefined) row.estimated_savings = patch.estimatedSavings;
   if (patch.parcelData) row.parcel_data = patch.parcelData;
   if (patch.channel) row.channel = patch.channel;
   if (patch.addressSearchId) row.address_search_id = patch.addressSearchId;
