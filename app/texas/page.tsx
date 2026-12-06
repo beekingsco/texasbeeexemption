@@ -89,7 +89,6 @@ export default function Home() {
   const [geocodedAddress, setGeocodedAddress] = useState<GeocodedAddress | null>(null);
   const [parcelData, setParcelData] = useState<ParcelData | null>(null);
   const [selectedCounty, setSelectedCounty] = useState<County | null>(null);
-  const [showCustomize, setShowCustomize] = useState(false);
   const [acres, setAcres] = useState('');
   const [beeAcres, setBeeAcres] = useState('');
   const [appraisedValue, setAppraisedValue] = useState('');
@@ -438,7 +437,7 @@ export default function Home() {
   const startOver = () => {
     setStep('search'); setSearchInput(''); setGeocodedAddress(null); setParcelData(null);
     setSelectedCounty(null); setSuggestions([]); setAcres(''); setBeeAcres(''); setAppraisedValue('');
-    setSearchError(''); setShowCustomize(false);
+    setSearchError('');
     setLead({ firstName: '', lastName: '', email: '', phone: '' });
     setLeadError('');
     setParcelNote('');
@@ -842,22 +841,34 @@ export default function Home() {
               loading={isLoadingParcel}
               onUnlocked={rememberLead}
             >
-            {results && !results.qualifies && (
-              <div style={{ background: C.white, borderRadius: 16, padding: 24, marginBottom: 24 }}>
-                <h2 style={{ fontSize: 22, fontWeight: 800 }}>No savings estimate yet</h2>
-                <p style={{ margin: '10px 0 16px' }}>
-                  {results.issue === 'too-small' ? 'This acreage is below the minimum modeled for beekeeping.'
-                    : results.issue === 'choose-portion' ? 'Enter only the acres you plan to use for beekeeping, not the whole tract.'
-                    : results.issue === 'invalid-portion' ? 'The beekeeping area must fit within the available land and meet the county minimum and state maximum.'
-                    : 'Enter the total acreage and property market value to model savings.'}
-                  {' '}Texas requires 5–20 acres used for beekeeping. Your appraisal district determines eligibility.
-                </p>
-                <div className="r-grid2">
-                  <label>Total property acres<input type="number" step="any" min="0" value={acres} onChange={(e) => setAcres(e.target.value)} /></label>
-                  <label>Acres used for beekeeping<input type="number" step="any" min="0" value={beeAcres} onChange={(e) => setBeeAcres(e.target.value)} /></label>
-                  <label>Property market value<input type="number" step="any" min="0" value={appraisedValue} onChange={(e) => setAppraisedValue(e.target.value)} /></label>
+            {results && !isLoadingParcel && (
+              <div style={{ background: C.white, borderRadius: 16, padding: 24, marginBottom: 24, border: '1px solid #e2e8f0' }}>
+                <h2 style={{ fontSize: 20, fontWeight: 800, color: C.navy }}>Adjust your estimate</h2>
+                {!results.qualifies && (
+                  <p style={{ margin: '10px 0 16px' }}>
+                    {results.issue === 'too-small' ? 'This acreage is below the minimum modeled for beekeeping.'
+                      : results.issue === 'choose-portion' ? 'Enter only the acres you plan to use for beekeeping, not the whole tract.'
+                      : results.issue === 'invalid-portion' ? 'The beekeeping area must fit within the available land and meet the county minimum and state maximum.'
+                      : 'Enter the total acreage and property market value to model savings.'}
+                    {' '}Texas requires 5–20 acres used for beekeeping. Your appraisal district determines eligibility.
+                  </p>
+                )}
+                <div className="r-grid2" style={{ marginTop: 16 }}>
+                  {[
+                    { label: 'Total property acres', value: acres, setValue: setAcres },
+                    { label: 'Acres used for beekeeping', value: beeAcres, setValue: setBeeAcres },
+                    { label: 'Property market value', value: appraisedValue, setValue: setAppraisedValue },
+                  ].map(({ label, value, setValue }) => (
+                    <label key={label} style={{ display: 'block', fontSize: 14, fontWeight: 700, color: C.navy }}>
+                      {label}
+                      <input type="number" step="any" min="0" value={value} onChange={(e) => setValue(e.target.value)}
+                        style={{ display: 'block', width: '100%', marginTop: 6, padding: '10px 12px', border: '2px solid #e2e8f0', borderRadius: 10, fontSize: 16, fontFamily: 'inherit', boxSizing: 'border-box' }} />
+                    </label>
+                  ))}
                 </div>
-                <a href={`/guide?county=${encodeURIComponent(selectedCounty.name)}`} style={{ color: C.blue }}>Read the general county guide</a>
+                {!results.qualifies && (
+                  <a href={`/guide?county=${encodeURIComponent(selectedCounty.name)}`} style={{ color: C.blue, display: 'inline-block', marginTop: 16 }}>Read the general county guide</a>
+                )}
               </div>
             )}
             {results && results.qualifies && (
@@ -1038,36 +1049,6 @@ export default function Home() {
                 </div>
 
                 {/* Map View - moved above address */}
-
-                {/* Customize */}
-                <div style={{ background: C.white, borderRadius: 16, border: '1px solid #e2e8f0', padding: 20, marginBottom: 24 }}>
-                  <button onClick={() => { setShowCustomize(!showCustomize); if (!showCustomize) trackContact('engage', { event: 'adjusted_estimate' }); }} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'transparent', border: 'none', cursor: 'pointer', fontFamily: 'inherit' }}>
-                    <span style={{ fontWeight: 700, color: C.navy, fontSize: 15 }}>⚙️ Adjust your estimate</span>
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={C.navy} strokeWidth="2.5" style={{ transform: showCustomize ? 'rotate(180deg)' : '', transition: 'transform 0.2s' }}>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-                    </svg>
-                  </button>
-                  {showCustomize && (
-                    <div style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid #e2e8f0' }}>
-                      <div className="r-grid2">
-                        <div>
-                          <label style={{ display: 'block', fontSize: 14, fontWeight: 700, color: C.navy, marginBottom: 8 }}>Acres</label>
-                          <input type="number" value={acres} onChange={(e) => setAcres(e.target.value)} placeholder="Total acres" step="any"
-                            style={{ width: '100%', padding: '12px 16px', border: '2px solid #e2e8f0', borderRadius: 10, fontSize: 16, fontWeight: 600, color: C.navy, fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box' }} />
-                          <p style={{ fontSize: 12, color: C.gray, marginTop: 4 }}>Min. {selectedCounty.minAcres} acres required</p>
-                          <label style={{ display: 'block', marginTop: 8 }}>Acres used for beekeeping
-                            <input type="number" step="any" min="0" value={beeAcres} onChange={(e) => setBeeAcres(e.target.value)} />
-                          </label>
-                        </div>
-                        <div>
-                          <label style={{ display: 'block', fontSize: 14, fontWeight: 700, color: C.navy, marginBottom: 8 }}>Property market value</label>
-                          <input type="number" value={appraisedValue} onChange={(e) => setAppraisedValue(e.target.value)} placeholder="Market value"
-                            style={{ width: '100%', padding: '12px 16px', border: '2px solid #e2e8f0', borderRadius: 10, fontSize: 16, fontWeight: 600, color: C.navy, fontFamily: 'inherit', outline: 'none', boxSizing: 'border-box' }} />
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
 
                 {/* Requirements */}
                 <div style={{ background: C.white, borderRadius: 16, boxShadow: '0 2px 12px rgba(0,0,0,0.06)', padding: 24, marginBottom: 32, border: '1px solid #e2e8f0' }}>
